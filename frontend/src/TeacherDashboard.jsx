@@ -15,6 +15,7 @@ function TeacherDashboard({ username }) {
     const [submissions, setSubmissions] = useState([]);
     const [loading, setLoading] = useState(true);
     const [showCreateForm, setShowCreateForm] = useState(false);
+    const [editingCourse, setEditingCourse] = useState(null);
 
     useEffect(() => {
         loadCourses();
@@ -118,13 +119,31 @@ function TeacherDashboard({ username }) {
                 created_by: username
             };
             const response = await axios.post(`${API_BASE_URL}/api/experiments`, courseData);
-            setShowCreateForm(false);
             loadCourses();
             // Removed alert here, moved to modal
             return response.data; // Return course data with ID
         } catch (error) {
             console.error('创建失败:', error);
             alert('创建失败');
+            throw error;
+        }
+    };
+
+    const updateCourse = async (course, formData) => {
+        try {
+            const courseData = {
+                ...course,
+                ...formData,
+                created_by: course.created_by || username,
+                created_at: course.created_at || new Date().toISOString(),
+                resources: course.resources || { cpu: 1.0, memory: '2G', storage: '1G' }
+            };
+            const response = await axios.put(`${API_BASE_URL}/api/experiments/${course.id}`, courseData);
+            loadCourses();
+            return response.data;
+        } catch (error) {
+            console.error('更新失败:', error);
+            alert('更新失败');
             throw error;
         }
     };
@@ -182,7 +201,14 @@ function TeacherDashboard({ username }) {
                         loading={loading}
                         onTogglePublish={togglePublish}
                         onDelete={deleteCourse}
-                        onShowCreate={() => setShowCreateForm(true)}
+                        onShowCreate={() => {
+                            setEditingCourse(null);
+                            setShowCreateForm(true);
+                        }}
+                        onEdit={(course) => {
+                            setEditingCourse(course);
+                            setShowCreateForm(true);
+                        }}
                     />
                 )}
 
@@ -209,15 +235,20 @@ function TeacherDashboard({ username }) {
 
             {showCreateForm && (
                 <CreateCourseModal
-                    onClose={() => setShowCreateForm(false)}
+                    initialCourse={editingCourse}
+                    onClose={() => {
+                        setShowCreateForm(false);
+                        setEditingCourse(null);
+                    }}
                     onCreate={createCourse}
+                    onUpdate={updateCourse}
                 />
             )}
         </div>
     );
 }
 
-function CourseManagement({ courses, loading, onTogglePublish, onDelete, onShowCreate }) {
+function CourseManagement({ courses, loading, onTogglePublish, onDelete, onShowCreate, onEdit }) {
     if (loading) return <div className="loading">加载中...</div>;
 
     return (
@@ -253,6 +284,7 @@ function CourseManagement({ courses, loading, onTogglePublish, onDelete, onShowC
                                     </td>
                                     <td>{new Date(course.created_at).toLocaleDateString()}</td>
                                     <td>
+                                        <button onClick={() => onEdit(course)}>编辑</button>
                                         <button onClick={() => onTogglePublish(course.id, course.published)}>
                                             {course.published ? '取消发布' : '发布'}
                                         </button>
@@ -367,15 +399,16 @@ function StudentProgress({ progress }) {
     );
 }
 
-function CreateCourseModal({ onClose, onCreate }) {
-    const [formData, setFormData] = useState({
-        title: '',
-        description: '',
-        difficulty: '初级',
-        tags: '',
-        notebook_path: '',
-        published: false
-    });
+function CreateCourseModal({ initialCourse, onClose, onCreate, onUpdate }) {
+    const isEditMode = Boolean(initialCourse);
+    const [formData, setFormData] = useState(() => ({
+        title: initialCourse?.title || '',
+        description: initialCourse?.description || '',
+        difficulty: initialCourse?.difficulty || '初级',
+        tags: Array.isArray(initialCourse?.tags) ? initialCourse.tags.join(', ') : '',
+        notebook_path: initialCourse?.notebook_path || '',
+        published: Boolean(initialCourse?.published)
+    }));
     const [selectedFiles, setSelectedFiles] = useState([]);
 
     const handleFileChange = (e) => {
@@ -402,8 +435,9 @@ function CreateCourseModal({ onClose, onCreate }) {
                 tags: formData.tags ? formData.tags.split(',').map(t => t.trim()).filter(t => t) : []
             };
 
-            // 1. Create Course
-            const course = await onCreate(data);
+            const course = isEditMode
+                ? await onUpdate(initialCourse, data)
+                : await onCreate(data);
 
             // 2. Upload Attachments if any
             if (course && course.id && selectedFiles.length > 0) {
@@ -419,18 +453,18 @@ function CreateCourseModal({ onClose, onCreate }) {
                 );
             }
 
-            alert('创建成功');
+            alert(isEditMode ? '更新成功' : '创建成功');
             onClose();
         } catch (error) {
-            console.error('创建失败:', error);
-            alert('创建失败');
+            console.error(isEditMode ? '更新失败:' : '创建失败:', error);
+            alert(isEditMode ? '更新失败' : '创建失败');
         }
     };
 
     return (
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content" onClick={e => e.stopPropagation()}>
-                <h2>创建课程</h2>
+                <h2>{isEditMode ? '编辑课程' : '创建课程'}</h2>
                 <form onSubmit={handleSubmit}>
                     <div className="form-group">
                         <label>课程名称 <span style={{ color: 'red' }}>*</span></label>
@@ -517,7 +551,7 @@ function CreateCourseModal({ onClose, onCreate }) {
                     </div>
                     <div className="form-actions">
                         <button type="button" onClick={onClose}>取消</button>
-                        <button type="submit">创建</button>
+                        <button type="submit">{isEditMode ? '保存' : '创建'}</button>
                     </div>
                 </form>
             </div>
