@@ -1,0 +1,121 @@
+.workspace-container {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+}
+
+.workspace-header {
+    height: 50px;
+    background-color: #001529;
+    color: white;
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    justify-content: space-between;
+}
+
+.workspace-header h2 {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 500;
+}
+
+.back-btn {
+    background: none;
+    border: 1px solid #1890ff;
+    color: #1890ff;
+    padding: 5px 15px;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.3s;
+}
+
+.back-btn:hover {
+    background: #1890ff;
+    color: white;
+}
+
+.workspace-split {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+}
+
+.left-pane,
+.right-pane {
+    height: 100%;
+    overflow: hidden;
+}
+
+.left-pane {
+    background-color: #f0f2f5;
+    border-right: 1px solid #ddd;
+}
+
+.right-pane {
+    background-color: white;
+}
+
+.gutter {
+    background-color: #eee;
+    background-repeat: no-repeat;
+    background-position: 50%;
+}
+
+.gutter.gutter-horizontal {
+    background-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUAAAAeCAYAAADkftS9AAAAIklEQVQoU2M4c+bMfxAGAgYYmwGrIIiDjrELjpo5aiZeMwF+yNnOs5KSvgAAAABJRU5ErkJggg==');
+    cursor: col-resize;
+}
+
+.jupyter-iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+}
+
+.no-doc {
+    padding: 20px;
+    text-align: center;
+    color: #666;
+}
+
+.loading-pane {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    font-size: 1.2rem;
+    color: #999;
+}
+
+.no-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 20px;
+    background-color: #f9f9f9;
+}
+
+.file-icon {
+    font-size: 48px;
+    margin-bottom: 20px;
+}
+
+.download-btn {
+    display: inline-block;
+    padding: 8px 20px;
+    background-color: #1890ff;
+    color: white;
+    text-decoration: none;
+    border-radius: 4px;
+    margin-top: 20px;
+    transition: background 0.3s;
+}
+
+.download-btn:hover {
+    background-color: #40a9ff;
+    color: white;
+}
