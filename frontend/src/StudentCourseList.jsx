@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import ResourcePreviewContent from './ResourcePreviewContent';
 import './StudentCourseList.css';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
@@ -14,8 +15,10 @@ const TEXT = {
     studentIdPrefix: '\u5b66\u53f7',
     unknownClass: '\u672a\u7ed1\u5b9a\u73ed\u7ea7',
     moduleLabel: '\u5b9e\u9a8c\u5e93',
+    resourceModuleLabel: '\u5e73\u53f0\u8d44\u6e90',
     sidebarTitle: '\u6a21\u5757',
     breadcrumbCurrent: '\u673a\u5668\u5b66\u4e60-\u57fa\u7840',
+    resourceBreadcrumbCurrent: '\u6559\u5b66\u4e0e\u5b9e\u9a8c\u8d44\u6e90',
     allCourses: '\u5168\u90e8\u5b9e\u9a8c',
     loading: '\u6b63\u5728\u52a0\u8f7d\u5b9e\u9a8c\u5217\u8868...',
     empty: '\u5f53\u524d\u5206\u7c7b\u6682\u65e0\u5b9e\u9a8c',
@@ -34,11 +37,46 @@ const TEXT = {
     hideAttachment: '\u9690\u85cf\u9644\u4ef6',
     noAttachment: '\u6682\u65e0\u9644\u4ef6',
     download: '\u4e0b\u8f7d',
+    resourceNamePlaceholder: '\u8bf7\u8f93\u5165\u540d\u79f0',
+    resourceTypePlaceholder: '\u8bf7\u9009\u62e9\u7c7b\u578b',
+    resourceSearch: '\u641c\u7d22',
+    resourceTotalPrefix: '\u5e73\u53f0\u8d44\u6e90\u6587\u4ef6\u5171',
+    resourceTotalSuffix: '\u4e2a',
+    resourceLoading: '\u6b63\u5728\u52a0\u8f7d\u8d44\u6e90\u5217\u8868...',
+    resourceEmpty: '\u6682\u65e0\u53ef\u7528\u8d44\u6e90',
+    resourceLoadError: '\u52a0\u8f7d\u8d44\u6e90\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002',
+    resourceDetailError: '\u52a0\u8f7d\u8d44\u6e90\u8be6\u60c5\u5931\u8d25',
+    resourceFileName: '\u6587\u4ef6\u540d',
+    resourceFileType: '\u7c7b\u578b',
+    resourceCreatedAt: '\u521b\u5efa\u65f6\u95f4',
+    operation: '\u64cd\u4f5c',
+    detail: '\u8be6\u60c5',
+    close: '\u5173\u95ed',
+    unsupportedPreview: '\u5f53\u524d\u6587\u4ef6\u7c7b\u578b\u4e0d\u652f\u6301\u5728\u7ebf\u9884\u89c8\uff0c\u8bf7\u4e0b\u8f7d\u67e5\u770b\u3002',
+    noPreviewContent: '\u6682\u65e0\u53ef\u9884\u89c8\u5185\u5bb9',
     statusNotStarted: '\u672a\u5f00\u59cb',
     statusInProgress: '\u8fdb\u884c\u4e2d',
     statusSubmitted: '\u5df2\u63d0\u4ea4',
     statusGraded: '\u5df2\u8bc4\u5206'
 };
+
+const RESOURCE_TYPE_OPTIONS = [
+    { value: '', label: '\u8bf7\u9009\u62e9\u7c7b\u578b' },
+    { value: 'pdf', label: 'pdf' },
+    { value: 'doc', label: 'doc' },
+    { value: 'docx', label: 'docx' },
+    { value: 'xls', label: 'xls' },
+    { value: 'xlsx', label: 'xlsx' },
+    { value: 'md', label: 'md' },
+    { value: 'txt', label: 'txt' }
+];
+
+function formatDateTime(value) {
+    if (!value) return '-';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '-';
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:${String(date.getSeconds()).padStart(2, '0')}`;
+}
 
 function normalizeStatus(item) {
     if (item?.score !== null && item?.score !== undefined) {
@@ -81,6 +119,7 @@ function StudentCourseList({ username }) {
     const [coursesWithStatus, setCoursesWithStatus] = useState([]);
     const [loading, setLoading] = useState(true);
     const [pdfFiles, setPdfFiles] = useState({});
+    const [activeModule, setActiveModule] = useState('courses');
     const [activeCategory, setActiveCategory] = useState(TEXT.allCourses);
     const [profile, setProfile] = useState(() => ({
         real_name: localStorage.getItem('real_name') || '',
@@ -91,6 +130,8 @@ function StudentCourseList({ username }) {
     const studentClass = profile.class_name || '';
     const studentId = profile.student_id || username || '';
     const classDisplay = studentClass || TEXT.unknownClass;
+    const moduleLabel = activeModule === 'courses' ? TEXT.moduleLabel : TEXT.resourceModuleLabel;
+    const breadcrumbLabel = activeModule === 'courses' ? TEXT.breadcrumbCurrent : TEXT.resourceBreadcrumbCurrent;
 
     useEffect(() => {
         loadCoursesWithStatus();
@@ -258,100 +299,121 @@ function StudentCourseList({ username }) {
             <div className="lab-main-layout">
                 <aside className="lab-sidebar">
                     <div className="lab-sidebar-title">{TEXT.sidebarTitle}</div>
-                    <button type="button" className="lab-menu-item active" aria-current="page">
+                    <button
+                        type="button"
+                        className={`lab-menu-item ${activeModule === 'courses' ? 'active' : ''}`}
+                        onClick={() => setActiveModule('courses')}
+                        aria-current={activeModule === 'courses' ? 'page' : undefined}
+                    >
                         <span className="lab-menu-icon">
                             <LabModuleIcon />
                         </span>
                         <span>{TEXT.moduleLabel}</span>
                     </button>
+                    <button
+                        type="button"
+                        className={`lab-menu-item ${activeModule === 'resources' ? 'active' : ''}`}
+                        onClick={() => setActiveModule('resources')}
+                        aria-current={activeModule === 'resources' ? 'page' : undefined}
+                    >
+                        <span className="lab-menu-icon">
+                            <ResourceModuleIcon />
+                        </span>
+                        <span>{TEXT.resourceModuleLabel}</span>
+                    </button>
                 </aside>
 
                 <section className="lab-content-panel">
                     <div className="lab-breadcrumb">
-                        {TEXT.moduleLabel} / <strong>{TEXT.breadcrumbCurrent}</strong>
+                        {moduleLabel} / <strong>{breadcrumbLabel}</strong>
                     </div>
+                    {activeModule === 'courses' ? (
+                        <>
+                            <div className="lab-category-row">
+                                {categories.map((category) => (
+                                    <button
+                                        key={category}
+                                        type="button"
+                                        className={`lab-category-btn ${activeCategory === category ? 'active' : ''}`}
+                                        onClick={() => setActiveCategory(category)}
+                                    >
+                                        {category}
+                                    </button>
+                                ))}
+                            </div>
 
-                    <div className="lab-category-row">
-                        {categories.map((category) => (
-                            <button
-                                key={category}
-                                type="button"
-                                className={`lab-category-btn ${activeCategory === category ? 'active' : ''}`}
-                                onClick={() => setActiveCategory(category)}
-                            >
-                                {category}
-                            </button>
-                        ))}
-                    </div>
+                            {loading ? (
+                                <div className="lab-loading">{TEXT.loading}</div>
+                            ) : filteredCourses.length === 0 ? (
+                                <div className="lab-empty">{TEXT.empty}</div>
+                            ) : (
+                                <div className="lab-card-grid">
+                                    {filteredCourses.map((item) => {
+                                        const statusMeta = getStatusMeta(item);
+                                        const canSubmit = statusMeta.key === 'in-progress' && !!item.student_exp_id;
 
-                    {loading ? (
-                        <div className="lab-loading">{TEXT.loading}</div>
-                    ) : filteredCourses.length === 0 ? (
-                        <div className="lab-empty">{TEXT.empty}</div>
-                    ) : (
-                        <div className="lab-card-grid">
-                            {filteredCourses.map((item) => {
-                                const statusMeta = getStatusMeta(item);
-                                const canSubmit = statusMeta.key === 'in-progress' && !!item.student_exp_id;
+                                        return (
+                                            <article className="lab-course-card" key={item.course.id}>
+                                                <div className="lab-python-logo" aria-hidden>
+                                                    <span>Py</span>
+                                                </div>
 
-                                return (
-                                    <article className="lab-course-card" key={item.course.id}>
-                                        <div className="lab-python-logo" aria-hidden>
-                                            <span>Py</span>
-                                        </div>
+                                                <h3>{item.course.title}</h3>
+                                                <div className={`lab-status-badge ${statusMeta.className}`}>
+                                                    {statusMeta.text}
+                                                </div>
 
-                                        <h3>{item.course.title}</h3>
-                                        <div className={`lab-status-badge ${statusMeta.className}`}>
-                                            {statusMeta.text}
-                                        </div>
+                                                <p className="lab-course-desc">{item.course.description || TEXT.noDescription}</p>
 
-                                        <p className="lab-course-desc">{item.course.description || TEXT.noDescription}</p>
+                                                <div className="lab-chip-row">
+                                                    {(item.course.tags || []).map((tag) => (
+                                                        <span key={tag} className="lab-chip">{tag}</span>
+                                                    ))}
+                                                </div>
 
-                                        <div className="lab-chip-row">
-                                            {(item.course.tags || []).map((tag) => (
-                                                <span key={tag} className="lab-chip">{tag}</span>
-                                            ))}
-                                        </div>
+                                                <AttachmentPanel courseId={item.course.id} />
 
-                                        <AttachmentPanel courseId={item.course.id} />
-
-                                        {item.score !== null && item.score !== undefined ? (
-                                            <div className="lab-score-box">{`${TEXT.scorePrefix}${item.score}`}</div>
-                                        ) : null}
-
-                                        <button
-                                            type="button"
-                                            className="lab-open-btn"
-                                            onClick={() => startOrContinueCourse(item)}
-                                        >
-                                            {TEXT.openExperiment}
-                                        </button>
-
-                                        {canSubmit ? (
-                                            <div className="lab-submit-panel">
-                                                <label htmlFor={`pdf-${item.student_exp_id}`}>{TEXT.uploadPdf}</label>
-                                                <input
-                                                    id={`pdf-${item.student_exp_id}`}
-                                                    type="file"
-                                                    accept=".pdf,application/pdf"
-                                                    onChange={(e) => handlePdfFileChange(item.student_exp_id, e.target.files?.[0])}
-                                                />
-                                                {pdfFiles[item.student_exp_id] ? (
-                                                    <p className="lab-pdf-name">{pdfFiles[item.student_exp_id].name}</p>
+                                                {item.score !== null && item.score !== undefined ? (
+                                                    <div className="lab-score-box">{`${TEXT.scorePrefix}${item.score}`}</div>
                                                 ) : null}
+
                                                 <button
                                                     type="button"
-                                                    className="lab-submit-btn"
-                                                    onClick={() => submitExperiment(item.student_exp_id)}
+                                                    className="lab-open-btn"
+                                                    onClick={() => startOrContinueCourse(item)}
                                                 >
-                                                    {TEXT.submitHomework}
+                                                    {TEXT.openExperiment}
                                                 </button>
-                                            </div>
-                                        ) : null}
-                                    </article>
-                                );
-                            })}
-                        </div>
+
+                                                {canSubmit ? (
+                                                    <div className="lab-submit-panel">
+                                                        <label htmlFor={`pdf-${item.student_exp_id}`}>{TEXT.uploadPdf}</label>
+                                                        <input
+                                                            id={`pdf-${item.student_exp_id}`}
+                                                            type="file"
+                                                            accept=".pdf,application/pdf"
+                                                            onChange={(e) => handlePdfFileChange(item.student_exp_id, e.target.files?.[0])}
+                                                        />
+                                                        {pdfFiles[item.student_exp_id] ? (
+                                                            <p className="lab-pdf-name">{pdfFiles[item.student_exp_id].name}</p>
+                                                        ) : null}
+                                                        <button
+                                                            type="button"
+                                                            className="lab-submit-btn"
+                                                            onClick={() => submitExperiment(item.student_exp_id)}
+                                                        >
+                                                            {TEXT.submitHomework}
+                                                        </button>
+                                                    </div>
+                                                ) : null}
+                                            </article>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </>
+                    ) : (
+                        <StudentResourcePanel username={username} />
                     )}
                 </section>
             </div>
@@ -406,6 +468,171 @@ function AttachmentPanel({ courseId }) {
     );
 }
 
+function StudentResourcePanel({ username }) {
+    const [resources, setResources] = useState([]);
+    const [resourceLoading, setResourceLoading] = useState(false);
+    const [searchName, setSearchName] = useState('');
+    const [searchType, setSearchType] = useState('');
+    const [totalCount, setTotalCount] = useState(0);
+    const [detailVisible, setDetailVisible] = useState(false);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailData, setDetailData] = useState(null);
+
+    const loadResources = async ({ name = searchName, fileType = searchType } = {}) => {
+        setResourceLoading(true);
+        try {
+            const response = await axios.get(`${API_BASE_URL}/api/student/resources`, {
+                params: {
+                    student_id: username,
+                    name: name || undefined,
+                    file_type: fileType || undefined
+                }
+            });
+            const payload = response.data || {};
+            setResources(Array.isArray(payload.items) ? payload.items : []);
+            setTotalCount(Number.isFinite(payload.total) ? payload.total : 0);
+        } catch (error) {
+            console.error('Failed to load student resources:', error);
+            alert(TEXT.resourceLoadError);
+        } finally {
+            setResourceLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        loadResources({ name: '', fileType: '' });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [username]);
+
+    const openResourceDetail = async (resourceId) => {
+        setDetailVisible(true);
+        setDetailLoading(true);
+        setDetailData(null);
+        try {
+            const response = await axios.get(`${API_BASE_URL}/api/student/resources/${resourceId}`, {
+                params: { student_id: username }
+            });
+            setDetailData(response.data || null);
+        } catch (error) {
+            console.error('Failed to load resource detail:', error);
+            alert(error.response?.data?.detail || TEXT.resourceDetailError);
+            setDetailVisible(false);
+        } finally {
+            setDetailLoading(false);
+        }
+    };
+
+    return (
+        <div className="lab-resource-panel">
+            <div className="lab-resource-toolbar">
+                <div className="lab-resource-search">
+                    <input
+                        type="text"
+                        placeholder={TEXT.resourceNamePlaceholder}
+                        value={searchName}
+                        onChange={(event) => setSearchName(event.target.value)}
+                    />
+                    <select value={searchType} onChange={(event) => setSearchType(event.target.value)}>
+                        {RESOURCE_TYPE_OPTIONS.map((item) => (
+                            <option key={item.value || 'all'} value={item.value}>
+                                {item.label}
+                            </option>
+                        ))}
+                    </select>
+                    <button type="button" onClick={() => loadResources()}>
+                        {TEXT.resourceSearch}
+                    </button>
+                </div>
+                <span className="lab-resource-total">{`${TEXT.resourceTotalPrefix} ${totalCount} ${TEXT.resourceTotalSuffix}`}</span>
+            </div>
+
+            <div className="lab-resource-table-wrap">
+                <table className="lab-resource-table">
+                    <thead>
+                        <tr>
+                            <th>{TEXT.resourceFileName}</th>
+                            <th>{TEXT.resourceFileType}</th>
+                            <th>{TEXT.resourceCreatedAt}</th>
+                            <th>{TEXT.operation}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {resourceLoading ? (
+                            <tr>
+                                <td colSpan="4" className="lab-resource-empty-row">{TEXT.resourceLoading}</td>
+                            </tr>
+                        ) : resources.length === 0 ? (
+                            <tr>
+                                <td colSpan="4" className="lab-resource-empty-row">{TEXT.resourceEmpty}</td>
+                            </tr>
+                        ) : (
+                            resources.map((resource) => (
+                                <tr key={resource.id}>
+                                    <td>{resource.filename}</td>
+                                    <td>{resource.file_type || '-'}</td>
+                                    <td>{formatDateTime(resource.created_at)}</td>
+                                    <td>
+                                        <button
+                                            type="button"
+                                            className="lab-resource-link detail"
+                                            onClick={() => openResourceDetail(resource.id)}
+                                        >
+                                            {TEXT.detail}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="lab-resource-link download"
+                                            onClick={() => window.open(`${API_BASE_URL}/api/student/resources/${resource.id}/download?student_id=${encodeURIComponent(username)}`, '_blank')}
+                                        >
+                                            {TEXT.download}
+                                        </button>
+                                    </td>
+                                </tr>
+                            ))
+                        )}
+                    </tbody>
+                </table>
+            </div>
+
+            {detailVisible ? (
+                <div className="lab-resource-modal-mask" onClick={() => setDetailVisible(false)}>
+                    <div className="lab-resource-modal" onClick={(event) => event.stopPropagation()}>
+                        <div className="lab-resource-modal-header">
+                            <h3>{detailData?.filename || TEXT.detail}</h3>
+                            <button type="button" onClick={() => setDetailVisible(false)}>{TEXT.close}</button>
+                        </div>
+                        <div className="lab-resource-modal-body">
+                            {detailLoading ? (
+                                <div className="lab-resource-preview-empty">{TEXT.resourceLoading}</div>
+                            ) : (
+                                <ResourcePreviewContent
+                                    detailData={detailData}
+                                    accessQueryKey="student_id"
+                                    accessQueryValue={username}
+                                    loadingText={TEXT.resourceLoading}
+                                    emptyText={TEXT.noPreviewContent}
+                                    unsupportedText={TEXT.unsupportedPreview}
+                                />
+                            )}
+                        </div>
+                        {detailData ? (
+                            <div className="lab-resource-modal-footer">
+                                <button
+                                    type="button"
+                                    className="lab-resource-download-btn"
+                                    onClick={() => window.open(`${API_BASE_URL}/api/student/resources/${detailData.id}/download?student_id=${encodeURIComponent(username)}`, '_blank')}
+                                >
+                                    {TEXT.download}
+                                </button>
+                            </div>
+                        ) : null}
+                    </div>
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
 function LabModuleIcon() {
     return (
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
@@ -413,6 +640,17 @@ function LabModuleIcon() {
             <path d="M9.2 5V4.2C9.2 3.54 9.74 3 10.4 3H13.6C14.26 3 14.8 3.54 14.8 4.2V5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
             <rect x="7.2" y="9" width="9.6" height="8" rx="1.6" stroke="currentColor" strokeWidth="1.8"/>
             <path d="M11.2 12.9H12.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+        </svg>
+    );
+}
+
+function ResourceModuleIcon() {
+    return (
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
+            <rect x="4" y="3.5" width="16" height="17" rx="2.2" stroke="currentColor" strokeWidth="1.8"/>
+            <path d="M8 8H16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+            <path d="M8 12H16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+            <path d="M8 16H12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
         </svg>
     );
 }

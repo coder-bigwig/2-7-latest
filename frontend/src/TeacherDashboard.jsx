@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import TeacherReview from './TeacherReview';
 import TeacherUserManagement from './TeacherUserManagement';
+import ResourceFileManagement from './ResourceFileManagement';
 import './TeacherDashboard.css';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
@@ -166,6 +167,12 @@ function TeacherDashboard({ username }) {
                 >
                     用户管理
                 </button>
+                <button
+                    className={activeTab === 'resources' ? 'active' : ''}
+                    onClick={() => setActiveTab('resources')}
+                >
+                    资源文件管理
+                </button>
             </nav>
 
             <main className="teacher-main">
@@ -194,6 +201,9 @@ function TeacherDashboard({ username }) {
 
                 {activeTab === 'users' && (
                     <TeacherUserManagement username={username} />
+                )}
+                {activeTab === 'resources' && (
+                    <ResourceFileManagement username={username} />
                 )}
             </main>
 

@@ -69,7 +69,8 @@
 
 .course-management,
 .student-progress,
-.user-management {
+.user-management,
+.resource-file-management {
     background: white;
     padding: 24px;
     border-radius: 8px;

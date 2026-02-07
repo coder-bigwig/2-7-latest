@@ -11,9 +11,12 @@ import csv
 import hashlib
 import io
 import json
+import mimetypes
 import shutil
 import uuid
 import os
+import zipfile
+import xml.etree.ElementTree as ET
 
 app = FastAPI(title="实训平台 - 实验管理API")
 
@@ -36,6 +39,22 @@ def is_teacher(username: str) -> bool:
 DEFAULT_PASSWORD = "123456"
 UPLOAD_DIR = "/app/uploads"
 USER_REGISTRY_FILE = os.path.join(UPLOAD_DIR, "user_registry.json")
+RESOURCE_REGISTRY_FILE = os.path.join(UPLOAD_DIR, "resource_registry.json")
+TEXT_PREVIEW_CHAR_LIMIT = 20000
+ALLOWED_RESOURCE_EXTENSIONS = {
+    ".pdf",
+    ".doc",
+    ".docx",
+    ".md",
+    ".markdown",
+    ".txt",
+    ".csv",
+    ".json",
+    ".ppt",
+    ".pptx",
+    ".xls",
+    ".xlsx",
+}
 TEMPLATE_HEADERS = ["学号", "姓名", "班级", "单位名称", "手机号", "入学年级"]
 LEGACY_TEMPLATE_HEADERS = TEMPLATE_HEADERS[:5]
 DEFAULT_ADMISSION_YEAR_OPTIONS = ["2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027", "2028"]
@@ -160,6 +179,17 @@ class PDFAnnotationCreateRequest(BaseModel):
     teacher_username: str
     content: str
 
+
+class ResourceFile(BaseModel):
+    id: str
+    filename: str
+    file_path: str
+    file_type: str
+    content_type: str
+    size: int
+    created_at: datetime
+    created_by: str
+
 # ==================== 模拟数据库 ====================
 # 生产环境应使用 PostgreSQL + SQLAlchemy
 
@@ -168,6 +198,7 @@ student_experiments_db = {}
 classes_db: Dict[str, ClassRecord] = {}
 students_db: Dict[str, StudentRecord] = {}
 submission_pdfs_db: Dict[str, StudentSubmissionPDF] = {}
+resource_files_db: Dict[str, ResourceFile] = {}
 
 
 def _hash_password(password: str) -> str:
@@ -216,6 +247,12 @@ def _build_class_name(admission_year: str, major_name: str, class_name: str) -> 
 def _ensure_teacher(teacher_username: str):
     if not is_teacher(teacher_username):
         raise HTTPException(status_code=403, detail="权限不足")
+
+
+def _ensure_student(student_id: str):
+    normalized_student_id = _normalize_text(student_id)
+    if not normalized_student_id or normalized_student_id not in students_db:
+        raise HTTPException(status_code=404, detail="学生不存在")
 
 
 def _class_to_dict(record: ClassRecord) -> dict:
@@ -271,6 +308,155 @@ def _load_user_registry():
             students_db[record.student_id] = record
         except Exception as exc:
             print(f"Invalid student record skipped: {exc}")
+
+
+def _resource_to_dict(record: ResourceFile) -> dict:
+    payload = record.dict()
+    payload["created_at"] = record.created_at.isoformat()
+    return payload
+
+
+def _save_resource_registry():
+    payload = {
+        "items": [_resource_to_dict(item) for item in resource_files_db.values()],
+    }
+    tmp_path = f"{RESOURCE_REGISTRY_FILE}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as file_obj:
+        json.dump(payload, file_obj, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, RESOURCE_REGISTRY_FILE)
+
+
+def _load_resource_registry():
+    resource_files_db.clear()
+    if not os.path.exists(RESOURCE_REGISTRY_FILE):
+        return
+
+    try:
+        with open(RESOURCE_REGISTRY_FILE, "r", encoding="utf-8") as file_obj:
+            payload = json.load(file_obj)
+    except Exception as exc:
+        print(f"Failed to load resource registry: {exc}")
+        return
+
+    for item in payload.get("items", []):
+        try:
+            record = ResourceFile(**item)
+            if os.path.exists(record.file_path):
+                resource_files_db[record.id] = record
+        except Exception as exc:
+            print(f"Invalid resource record skipped: {exc}")
+
+
+def _normalize_file_type(file_type: str) -> str:
+    if not file_type:
+        return ""
+    return file_type.lower().strip().lstrip(".")
+
+
+def _resource_preview_mode(record: ResourceFile) -> str:
+    file_type = _normalize_file_type(record.file_type)
+    if file_type == "pdf":
+        return "pdf"
+    if file_type in {"xls", "xlsx"}:
+        return "sheet"
+    if file_type in {"md", "markdown"}:
+        return "markdown"
+    if file_type in {"txt", "csv", "json", "py", "log"}:
+        return "text"
+    if file_type == "docx":
+        return "docx"
+    return "unsupported"
+
+
+def _read_text_preview(file_path: str) -> str:
+    content = None
+    for encoding in ("utf-8-sig", "utf-8", "gbk"):
+        try:
+            with open(file_path, "r", encoding=encoding) as file_obj:
+                content = file_obj.read(TEXT_PREVIEW_CHAR_LIMIT + 1)
+            break
+        except UnicodeDecodeError:
+            continue
+    if content is None:
+        raise HTTPException(status_code=400, detail="文本文件编码无法识别")
+    if len(content) > TEXT_PREVIEW_CHAR_LIMIT:
+        return f"{content[:TEXT_PREVIEW_CHAR_LIMIT]}\n\n...（预览内容已截断）"
+    return content
+
+
+def _read_docx_preview(file_path: str) -> str:
+    try:
+        with zipfile.ZipFile(file_path, "r") as archive:
+            xml_bytes = archive.read("word/document.xml")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Word 文档解析失败: {exc}") from exc
+
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError as exc:
+        raise HTTPException(status_code=400, detail=f"Word 文档内容损坏: {exc}") from exc
+
+    namespace = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    lines = []
+    for paragraph in root.findall(".//w:p", namespace):
+        text_parts = [node.text for node in paragraph.findall(".//w:t", namespace) if node.text]
+        if text_parts:
+            lines.append("".join(text_parts))
+
+    text = "\n".join(lines)
+    if len(text) > TEXT_PREVIEW_CHAR_LIMIT:
+        return f"{text[:TEXT_PREVIEW_CHAR_LIMIT]}\n\n...（预览内容已截断）"
+    return text
+
+
+def _resource_to_payload(record: ResourceFile, route_prefix: str = "/api/admin/resources") -> dict:
+    normalized_prefix = route_prefix.rstrip("/")
+    preview_mode = _resource_preview_mode(record)
+    return {
+        "id": record.id,
+        "filename": record.filename,
+        "file_type": record.file_type,
+        "content_type": record.content_type,
+        "size": record.size,
+        "created_at": record.created_at,
+        "created_by": record.created_by,
+        "preview_mode": preview_mode,
+        "previewable": preview_mode != "unsupported",
+        "preview_url": f"{normalized_prefix}/{record.id}/preview",
+        "download_url": f"{normalized_prefix}/{record.id}/download",
+    }
+
+
+def _get_resource_or_404(resource_id: str) -> ResourceFile:
+    record = resource_files_db.get(resource_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="资源文件不存在")
+    return record
+
+
+def _ensure_resource_file_exists(record: ResourceFile):
+    if not os.path.exists(record.file_path):
+        resource_files_db.pop(record.id, None)
+        _save_resource_registry()
+        raise HTTPException(status_code=404, detail="资源文件不存在")
+
+
+def _list_resource_records(name_filter: str = "", type_filter: str = "") -> List[ResourceFile]:
+    normalized_name_filter = (name_filter or "").strip().lower()
+    normalized_type_filter = _normalize_file_type(type_filter or "")
+
+    items = []
+    for record in resource_files_db.values():
+        if normalized_name_filter and normalized_name_filter not in record.filename.lower():
+            continue
+        if normalized_type_filter and _normalize_file_type(record.file_type) != normalized_type_filter:
+            continue
+        if not os.path.exists(record.file_path):
+            continue
+        items.append(record)
+
+    items.sort(key=lambda item: item.created_at, reverse=True)
+    return items
 
 
 def _is_template_header(row_values: List[str]) -> bool:
@@ -492,6 +678,8 @@ async def startup_event():
     """服务启动时初始化数据"""
     _load_user_registry()
     print(f"Loaded user registry: {len(classes_db)} classes, {len(students_db)} students")
+    _load_resource_registry()
+    print(f"Loaded resource registry: {len(resource_files_db)} files")
 
     if not experiments_db:
         print("初始化实验数据...")
@@ -1511,6 +1699,205 @@ async def download_attachment(attachment_id: str):
         filename=response_filename,
         media_type=media_type,
         content_disposition_type=content_disposition
+    )
+
+
+# ==================== 资源文件管理 ====================
+
+@app.post("/api/admin/resources/upload")
+async def upload_resource_file(
+    teacher_username: str,
+    file: UploadFile = File(...)
+):
+    """管理员上传资源文件"""
+    _ensure_teacher(teacher_username)
+
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="文件名不能为空")
+
+    original_filename = os.path.basename(file.filename)
+    extension = os.path.splitext(original_filename)[1].lower()
+    if extension not in ALLOWED_RESOURCE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="暂不支持该文件类型")
+
+    safe_filename = original_filename.replace(" ", "_").replace("/", "_").replace("\\", "_")
+    resource_id = str(uuid.uuid4())
+    file_path = os.path.join(UPLOAD_DIR, f"resource_{resource_id}_{safe_filename}")
+
+    try:
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"文件保存失败: {exc}") from exc
+
+    file_size = os.path.getsize(file_path)
+    if file_size <= 0:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise HTTPException(status_code=400, detail="上传文件为空")
+
+    inferred_content_type = file.content_type or mimetypes.guess_type(original_filename)[0] or "application/octet-stream"
+    record = ResourceFile(
+        id=resource_id,
+        filename=original_filename,
+        file_path=file_path,
+        file_type=extension.lstrip("."),
+        content_type=inferred_content_type,
+        size=file_size,
+        created_at=datetime.now(),
+        created_by=teacher_username,
+    )
+    resource_files_db[record.id] = record
+    _save_resource_registry()
+    return _resource_to_payload(record)
+
+
+@app.get("/api/admin/resources")
+async def list_resource_files(
+    teacher_username: str,
+    name: Optional[str] = None,
+    file_type: Optional[str] = None
+):
+    """管理员查看资源文件列表"""
+    _ensure_teacher(teacher_username)
+    items = _list_resource_records(name_filter=name or "", type_filter=file_type or "")
+    payload_items = [_resource_to_payload(item) for item in items]
+    return {"total": len(payload_items), "items": payload_items}
+
+
+@app.get("/api/admin/resources/{resource_id}")
+async def get_resource_file_detail(resource_id: str, teacher_username: str):
+    """管理员查看资源文件详情"""
+    _ensure_teacher(teacher_username)
+    record = _get_resource_or_404(resource_id)
+    _ensure_resource_file_exists(record)
+
+    payload = _resource_to_payload(record)
+    preview_mode = payload["preview_mode"]
+    if preview_mode in {"markdown", "text"}:
+        payload["preview_text"] = _read_text_preview(record.file_path)
+    elif preview_mode == "docx":
+        payload["preview_text"] = _read_docx_preview(record.file_path)
+    else:
+        payload["preview_text"] = ""
+    return payload
+
+
+@app.delete("/api/admin/resources/{resource_id}")
+async def delete_resource_file(resource_id: str, teacher_username: str):
+    """管理员删除资源文件"""
+    _ensure_teacher(teacher_username)
+    record = _get_resource_or_404(resource_id)
+
+    if os.path.exists(record.file_path):
+        try:
+            os.remove(record.file_path)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"删除文件失败: {exc}") from exc
+
+    resource_files_db.pop(resource_id, None)
+    _save_resource_registry()
+    return {"message": "资源文件已删除", "id": resource_id}
+
+
+@app.get("/api/admin/resources/{resource_id}/preview")
+async def preview_resource_file(resource_id: str, teacher_username: str):
+    """在线预览资源文件"""
+    _ensure_teacher(teacher_username)
+    record = _get_resource_or_404(resource_id)
+    _ensure_resource_file_exists(record)
+
+    preview_mode = _resource_preview_mode(record)
+    if preview_mode != "pdf":
+        raise HTTPException(status_code=400, detail="该文件类型不支持二进制在线预览")
+
+    return FileResponse(
+        path=record.file_path,
+        filename="document.pdf",
+        media_type="application/pdf",
+        content_disposition_type="inline",
+    )
+
+
+@app.get("/api/admin/resources/{resource_id}/download")
+async def download_resource_file(resource_id: str, teacher_username: str):
+    """下载资源文件"""
+    _ensure_teacher(teacher_username)
+    record = _get_resource_or_404(resource_id)
+    _ensure_resource_file_exists(record)
+
+    media_type = record.content_type or mimetypes.guess_type(record.filename)[0] or "application/octet-stream"
+    return FileResponse(
+        path=record.file_path,
+        filename=record.filename,
+        media_type=media_type,
+        content_disposition_type="attachment",
+    )
+
+
+@app.get("/api/student/resources")
+async def list_student_resource_files(
+    student_id: str,
+    name: Optional[str] = None,
+    file_type: Optional[str] = None
+):
+    """学生查看资源文件列表"""
+    _ensure_student(student_id)
+    items = _list_resource_records(name_filter=name or "", type_filter=file_type or "")
+    payload_items = [_resource_to_payload(item, route_prefix="/api/student/resources") for item in items]
+    return {"total": len(payload_items), "items": payload_items}
+
+
+@app.get("/api/student/resources/{resource_id}")
+async def get_student_resource_file_detail(resource_id: str, student_id: str):
+    """学生查看资源文件详情"""
+    _ensure_student(student_id)
+    record = _get_resource_or_404(resource_id)
+    _ensure_resource_file_exists(record)
+
+    payload = _resource_to_payload(record, route_prefix="/api/student/resources")
+    preview_mode = payload["preview_mode"]
+    if preview_mode in {"markdown", "text"}:
+        payload["preview_text"] = _read_text_preview(record.file_path)
+    elif preview_mode == "docx":
+        payload["preview_text"] = _read_docx_preview(record.file_path)
+    else:
+        payload["preview_text"] = ""
+    return payload
+
+
+@app.get("/api/student/resources/{resource_id}/preview")
+async def preview_student_resource_file(resource_id: str, student_id: str):
+    """学生在线预览资源文件"""
+    _ensure_student(student_id)
+    record = _get_resource_or_404(resource_id)
+    _ensure_resource_file_exists(record)
+
+    preview_mode = _resource_preview_mode(record)
+    if preview_mode != "pdf":
+        raise HTTPException(status_code=400, detail="该文件类型不支持二进制在线预览")
+
+    return FileResponse(
+        path=record.file_path,
+        filename="document.pdf",
+        media_type="application/pdf",
+        content_disposition_type="inline",
+    )
+
+
+@app.get("/api/student/resources/{resource_id}/download")
+async def download_student_resource_file(resource_id: str, student_id: str):
+    """学生下载资源文件"""
+    _ensure_student(student_id)
+    record = _get_resource_or_404(resource_id)
+    _ensure_resource_file_exists(record)
+
+    media_type = record.content_type or mimetypes.guess_type(record.filename)[0] or "application/octet-stream"
+    return FileResponse(
+        path=record.file_path,
+        filename=record.filename,
+        media_type=media_type,
+        content_disposition_type="attachment",
     )
 
 
