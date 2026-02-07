@@ -1,21 +1,159 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Split from 'react-split';
-// import DocViewer, { DocViewerRenderers } from "react-doc-viewer";
-import { useParams, useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import './ExperimentWorkspace.css';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || ''; // Default to relative path for Nginx proxy
+const API_BASE_URL = process.env.REACT_APP_API_URL || '';
+
+function isPdfDocument(doc) {
+    const fileName = String(doc?.fileName || '').toLowerCase();
+    const fileType = String(doc?.fileType || '').toLowerCase();
+    return fileName.endsWith('.pdf') || fileType === 'application/pdf';
+}
+
+function isPptxDocument(doc) {
+    const fileName = String(doc?.fileName || '').toLowerCase();
+    const fileType = String(doc?.fileType || '').toLowerCase();
+    return (
+        fileName.endsWith('.pptx')
+        || fileType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    );
+}
+
+function isPptDocument(doc) {
+    const fileName = String(doc?.fileName || '').toLowerCase();
+    const fileType = String(doc?.fileType || '').toLowerCase();
+    return fileName.endsWith('.ppt') || fileType === 'application/vnd.ms-powerpoint';
+}
+
+function getAbsoluteUri(uri) {
+    if (!uri) {
+        return uri;
+    }
+    if (uri.startsWith('http://') || uri.startsWith('https://')) {
+        return uri;
+    }
+    return `${window.location.origin}${uri}`;
+}
+
+function UnsupportedPreview({ uri, fileName }) {
+    return (
+        <div className="no-preview">
+            <div className="file-icon">📄</div>
+            <h3>{fileName}</h3>
+            <p>该文件暂不支持在线预览，请下载查看。</p>
+            <a href={uri} className="download-btn" download>
+                下载查看
+            </a>
+        </div>
+    );
+}
+
+function PptxPreview({ uri, fileName }) {
+    const hostRef = useRef(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+
+    useEffect(() => {
+        let cancelled = false;
+        const hostElement = hostRef.current;
+
+        const renderPptx = async () => {
+            setLoading(true);
+            setError('');
+
+            if (!hostElement) {
+                return;
+            }
+            hostElement.innerHTML = '';
+
+            try {
+                const [{ init }, response] = await Promise.all([
+                    import('pptx-preview'),
+                    axios.get(uri, { responseType: 'arraybuffer' })
+                ]);
+
+                if (cancelled) {
+                    return;
+                }
+
+                const width = Math.max(hostElement.clientWidth - 24, 640);
+                const height = Math.max(Math.round(width * 9 / 16), 360);
+                const previewer = init(hostElement, { width, height });
+                await previewer.preview(response.data);
+            } catch (previewError) {
+                console.error('Failed to preview pptx:', previewError);
+                if (!cancelled) {
+                    setError('PPTX 预览失败，请下载查看。');
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        renderPptx();
+
+        return () => {
+            cancelled = true;
+            if (hostElement) {
+                hostElement.innerHTML = '';
+            }
+        };
+    }, [uri]);
+
+    if (error) {
+        return (
+            <div className="no-preview">
+                <div className="file-icon">📊</div>
+                <h3>{fileName}</h3>
+                <p>{error}</p>
+                <a href={uri} className="download-btn" download>
+                    下载查看
+                </a>
+            </div>
+        );
+    }
+
+    return (
+        <div className="ppt-preview-wrapper">
+            {loading ? <div className="loading-pane">正在加载课件...</div> : null}
+            <div ref={hostRef} className="ppt-preview-host" style={{ display: loading ? 'none' : 'block' }} />
+        </div>
+    );
+}
+
+function OfficePptPreview({ uri, fileName }) {
+    const absoluteUri = getAbsoluteUri(uri);
+    const officeEmbedUri = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(absoluteUri)}`;
+
+    return (
+        <div className="ppt-preview-wrapper">
+            <iframe
+                src={officeEmbedUri}
+                title={fileName}
+                className="ppt-office-iframe"
+                frameBorder="0"
+            />
+            <div className="ppt-preview-tip">
+                若预览失败，请直接下载查看。
+                <a href={uri} download>下载文件</a>
+            </div>
+        </div>
+    );
+}
 
 function ExperimentWorkspace() {
     const { experimentId } = useParams();
     const navigate = useNavigate();
     const [experiment, setExperiment] = useState(null);
-    const [attachments, setAttachments] = useState([]);
     const [docs, setDocs] = useState([]);
-    const [studentExp, setStudentExp] = useState(null);
+    const [activeDocIndex, setActiveDocIndex] = useState(0);
+    const [, setStudentExp] = useState(null);
     const [jupyterUrl, setJupyterUrl] = useState('');
-    const [username, setUsername] = useState(localStorage.getItem('username'));
+    const username = localStorage.getItem('username');
 
     useEffect(() => {
         if (!username) {
@@ -24,99 +162,77 @@ function ExperimentWorkspace() {
             return;
         }
         loadData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [experimentId, username]);
 
     const loadData = async () => {
         try {
-            // 1. Get Experiment Details
             const expRes = await axios.get(`${API_BASE_URL}/api/experiments/${experimentId}`);
             setExperiment(expRes.data);
 
-            // 2. Get Attachments
             const attRes = await axios.get(`${API_BASE_URL}/api/experiments/${experimentId}/attachments`);
-            const fetchedAttachments = attRes.data;
-            setAttachments(fetchedAttachments);
+            const fetchedAttachments = attRes.data || [];
 
             if (fetchedAttachments.length > 0) {
-                // Convert to DocViewer format
-                const formattedDocs = fetchedAttachments.map(att => {
-                    const downloadUrl = `/api/attachments/${att.id}/download`;
-                    return {
-                        uri: downloadUrl,
-                        fileName: att.filename,
-                        fileType: att.content_type,
-                        blobUri: null // Initialize
-                    };
-                });
-                setDocs(formattedDocs);
+                const formattedDocs = fetchedAttachments.map((att) => ({
+                    uri: `/api/attachments/${att.id}/download`,
+                    fileName: att.filename,
+                    fileType: att.content_type,
+                    blobUri: null
+                }));
 
-                // Pre-fetch PDFs as Blobs to avoid iframe loading issues
+                setDocs(formattedDocs);
+                setActiveDocIndex(0);
+
                 formattedDocs.forEach(async (doc, index) => {
-                    if (doc.fileName.toLowerCase().endsWith('.pdf')) {
+                    if (isPdfDocument(doc)) {
                         try {
                             const response = await axios.get(doc.uri, { responseType: 'blob' });
                             const blobUrl = URL.createObjectURL(response.data);
-                            setDocs(prevDocs => {
-                                const newDocs = [...prevDocs];
-                                if (newDocs[index]) {
-                                    newDocs[index] = { ...newDocs[index], blobUri: blobUrl };
+                            setDocs((prevDocs) => {
+                                const nextDocs = [...prevDocs];
+                                if (nextDocs[index]) {
+                                    nextDocs[index] = { ...nextDocs[index], blobUri: blobUrl };
                                 }
-                                return newDocs;
+                                return nextDocs;
                             });
-                        } catch (err) {
-                            console.error("Failed to fetch PDF blob:", err);
+                        } catch (blobErr) {
+                            console.error('Failed to fetch PDF blob:', blobErr);
                         }
                     }
                 });
-            }
-
-            // 3. Get or Start Student Experiment to get Jupyter URL
-            // We need to find the student experiment ID.
-            // Simplified: We assume the user might have already started it, or we try to start it again (idempotent-ish in backend logic hopefully, or we just need the URL)
-
-            // Check existing experiments first to avoid creating new duplicates if logic is strictly "create new"
-            const myExpsRes = await axios.get(`${API_BASE_URL}/api/student-experiments/my-experiments/${username}`);
-            const existingExp = myExpsRes.data.find(e => e.experiment_id === experimentId);
-
-            if (existingExp) {
-                setStudentExp(existingExp);
-                // Construct URL. Ideally backend returns this, but let's reconstruct or call start again if safe.
-                // Calling start is usually safe to get the URL back.
-                const startRes = await axios.post(
-                    `${API_BASE_URL}/api/student-experiments/start/${experimentId}`,
-                    null,
-                    { params: { student_id: username } }
-                );
-                setJupyterUrl(startRes.data.jupyter_url);
             } else {
-                // Not started yet, auto start
-                const startRes = await axios.post(
-                    `${API_BASE_URL}/api/student-experiments/start/${experimentId}`,
-                    null,
-                    { params: { student_id: username } }
-                );
-                setJupyterUrl(startRes.data.jupyter_url);
-
-                // Refresh to get the ID
-                const myExpsRes2 = await axios.get(`${API_BASE_URL}/api/student-experiments/my-experiments/${username}`);
-                const existingExp2 = myExpsRes2.data.find(e => e.experiment_id === experimentId);
-                setStudentExp(existingExp2);
+                setDocs([]);
+                setActiveDocIndex(0);
             }
 
+            const startRes = await axios.post(
+                `${API_BASE_URL}/api/student-experiments/start/${experimentId}`,
+                null,
+                { params: { student_id: username } }
+            );
+            setJupyterUrl(startRes.data.jupyter_url);
+
+            if (startRes.data.student_experiment_id) {
+                try {
+                    const detailRes = await axios.get(
+                        `${API_BASE_URL}/api/student-experiments/${startRes.data.student_experiment_id}`
+                    );
+                    setStudentExp(detailRes.data);
+                } catch (detailErr) {
+                    console.warn('Failed to load student experiment detail:', detailErr);
+                }
+            }
         } catch (error) {
             console.error('Failed to load workspace data:', error);
             alert('加载实验数据失败');
         }
     };
 
-    const handleBack = () => {
-        navigate('/');
-    };
-
     return (
         <div className="workspace-container">
             <div className="workspace-header">
-                <button onClick={handleBack} className="back-btn">← 返回</button>
+                <button onClick={() => navigate('/')} className="back-btn">← 返回</button>
                 <h2>{experiment?.title}</h2>
                 <div className="workspace-info">
                     <span>{username}</span>
@@ -138,25 +254,23 @@ function ExperimentWorkspace() {
                 <div className="left-pane">
                     {docs.length > 0 ? (
                         <div className="doc-container" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            {/* 文件切换 tab (如果有多个文件) */}
-                            {docs.length > 1 && (
+                            {docs.length > 1 ? (
                                 <div className="doc-tabs">
                                     {docs.map((doc, index) => (
                                         <button
-                                            key={index}
-                                            className="doc-tab-btn"
-                                            onClick={() => {/* 简单处理，目前默认只显示第一个 */ }}
+                                            key={doc.uri}
+                                            className={`doc-tab-btn ${index === activeDocIndex ? 'active' : ''}`}
+                                            onClick={() => setActiveDocIndex(index)}
                                         >
                                             {doc.fileName}
                                         </button>
                                     ))}
                                 </div>
-                            )}
+                            ) : null}
 
-                            {/* 文档内容查看器 */}
                             {docs.map((doc, index) => (
-                                <div key={index} style={{ height: '100%', display: index === 0 ? 'block' : 'none' }}>
-                                    {doc.fileName.toLowerCase().endsWith('.pdf') ? (
+                                <div key={doc.uri} style={{ height: '100%', display: index === activeDocIndex ? 'block' : 'none' }}>
+                                    {isPdfDocument(doc) ? (
                                         doc.blobUri ? (
                                             <iframe
                                                 src={doc.blobUri}
@@ -166,15 +280,12 @@ function ExperimentWorkspace() {
                                         ) : (
                                             <div className="loading-pane">正在加载文档...</div>
                                         )
+                                    ) : isPptxDocument(doc) ? (
+                                        <PptxPreview uri={doc.uri} fileName={doc.fileName} />
+                                    ) : isPptDocument(doc) ? (
+                                        <OfficePptPreview uri={doc.uri} fileName={doc.fileName} />
                                     ) : (
-                                        <div className="no-preview">
-                                            <div className="file-icon">📄</div>
-                                            <h3>{doc.fileName}</h3>
-                                            <p>此文件格式暂不支持在线预览</p>
-                                            <a href={doc.uri} className="download-btn" download>
-                                                下载查看
-                                            </a>
-                                        </div>
+                                        <UnsupportedPreview uri={doc.uri} fileName={doc.fileName} />
                                     )}
                                 </div>
                             ))}
@@ -182,13 +293,13 @@ function ExperimentWorkspace() {
                     ) : (
                         <div className="no-doc">
                             <h3>实验指导书</h3>
-                            <p>本实验暂无附件指导书。</p>
-                            {experiment?.description && (
+                            <p>本实验暂时没有附件资料。</p>
+                            {experiment?.description ? (
                                 <div className="text-description">
                                     <h4>描述：</h4>
                                     <p>{experiment.description}</p>
                                 </div>
-                            )}
+                            ) : null}
                         </div>
                     )}
                 </div>

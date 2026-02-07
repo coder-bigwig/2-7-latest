@@ -7,8 +7,10 @@ const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 function TeacherUserManagement({ username }) {
     const [classes, setClasses] = useState([]);
     const [students, setStudents] = useState([]);
+    const [admissionYearOptions, setAdmissionYearOptions] = useState([]);
     const [keyword, setKeyword] = useState('');
     const [classFilter, setClassFilter] = useState('');
+    const [admissionYearFilter, setAdmissionYearFilter] = useState('');
     const [page, setPage] = useState(1);
     const [pageSize] = useState(20);
     const [total, setTotal] = useState(0);
@@ -16,6 +18,8 @@ function TeacherUserManagement({ username }) {
 
     const [showClassModal, setShowClassModal] = useState(false);
     const [newClassName, setNewClassName] = useState('');
+    const [selectedClassFile, setSelectedClassFile] = useState(null);
+    const [classImportResult, setClassImportResult] = useState(null);
 
     const [showImportModal, setShowImportModal] = useState(false);
     const [selectedFile, setSelectedFile] = useState(null);
@@ -35,7 +39,24 @@ function TeacherUserManagement({ username }) {
         }
     };
 
-    const loadStudents = async (targetPage = page, targetKeyword = keyword, targetClass = classFilter) => {
+    const loadAdmissionYears = async () => {
+        try {
+            const res = await axios.get(`${API_BASE_URL}/api/admin/students/admission-years`, {
+                params: { teacher_username: username }
+            });
+            setAdmissionYearOptions(res.data || []);
+        } catch (error) {
+            console.error('加载入学年级失败:', error);
+            setAdmissionYearOptions([]);
+        }
+    };
+
+    const loadStudents = async (
+        targetPage = page,
+        targetKeyword = keyword,
+        targetClass = classFilter,
+        targetAdmissionYear = admissionYearFilter
+    ) => {
         setLoading(true);
         try {
             const res = await axios.get(`${API_BASE_URL}/api/admin/students`, {
@@ -43,6 +64,7 @@ function TeacherUserManagement({ username }) {
                     teacher_username: username,
                     keyword: targetKeyword,
                     class_name: targetClass,
+                    admission_year: targetAdmissionYear,
                     page: targetPage,
                     page_size: pageSize
                 }
@@ -60,17 +82,19 @@ function TeacherUserManagement({ username }) {
 
     useEffect(() => {
         loadClasses();
-        loadStudents(1, '', '');
+        loadAdmissionYears();
+        loadStudents(1, '', '', '');
     }, []);
 
     const handleSearch = () => {
-        loadStudents(1, keyword, classFilter);
+        loadStudents(1, keyword, classFilter, admissionYearFilter);
     };
 
     const handleResetSearch = () => {
         setKeyword('');
         setClassFilter('');
-        loadStudents(1, '', '');
+        setAdmissionYearFilter('');
+        loadStudents(1, '', '', '');
     };
 
     const handleDownloadTemplate = async (format) => {
@@ -96,6 +120,37 @@ function TeacherUserManagement({ username }) {
             console.error('下载模板失败:', error);
             alert(error.response?.data?.detail || '下载模板失败');
         }
+    };
+
+    const handleDownloadClassTemplate = async (format) => {
+        try {
+            const res = await axios.get(`${API_BASE_URL}/api/admin/classes/template`, {
+                params: {
+                    teacher_username: username,
+                    format
+                },
+                responseType: 'blob'
+            });
+
+            const blob = new Blob([res.data]);
+            const url = window.URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = `class_import_template.${format}`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (error) {
+            console.error('下载班级模板失败:', error);
+            alert(error.response?.data?.detail || '下载班级模板失败');
+        }
+    };
+
+    const handleOpenClassModal = () => {
+        setSelectedClassFile(null);
+        setClassImportResult(null);
+        setShowClassModal(true);
     };
 
     const handleCreateClass = async () => {
@@ -136,6 +191,29 @@ function TeacherUserManagement({ username }) {
         }
     };
 
+    const handleImportClasses = async () => {
+        if (!selectedClassFile) {
+            alert('请选择班级导入文件');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', selectedClassFile);
+
+        try {
+            const res = await axios.post(`${API_BASE_URL}/api/admin/classes/import`, formData, {
+                params: { teacher_username: username },
+                headers: { 'Content-Type': 'multipart/form-data' }
+            });
+            setClassImportResult(res.data);
+            await loadClasses();
+            await loadStudents(1, keyword, classFilter, admissionYearFilter);
+        } catch (error) {
+            console.error('班级导入失败:', error);
+            alert(error.response?.data?.detail || '班级导入失败');
+        }
+    };
+
     const handleImportStudents = async () => {
         if (!selectedFile) {
             alert('请选择要上传的文件');
@@ -151,8 +229,9 @@ function TeacherUserManagement({ username }) {
                 headers: { 'Content-Type': 'multipart/form-data' }
             });
             setImportResult(res.data);
-            await loadStudents(1, keyword, classFilter);
+            await loadStudents(1, keyword, classFilter, admissionYearFilter);
             await loadClasses();
+            await loadAdmissionYears();
         } catch (error) {
             console.error('导入失败:', error);
             alert(error.response?.data?.detail || '导入失败');
@@ -186,7 +265,7 @@ function TeacherUserManagement({ username }) {
             await axios.delete(`${API_BASE_URL}/api/admin/students/${studentId}`, {
                 params: { teacher_username: username }
             });
-            await loadStudents(page, keyword, classFilter);
+            await loadStudents(page, keyword, classFilter, admissionYearFilter);
             alert('删除学生成功');
         } catch (error) {
             console.error('删除学生失败:', error);
@@ -206,7 +285,7 @@ function TeacherUserManagement({ username }) {
                         setSelectedFile(null);
                         setShowImportModal(true);
                     }}>学生信息导入</button>
-                    <button onClick={() => setShowClassModal(true)}>班级管理</button>
+                    <button onClick={handleOpenClassModal}>班级管理</button>
                 </div>
             </div>
 
@@ -226,6 +305,15 @@ function TeacherUserManagement({ username }) {
                         <option key={item.id} value={item.name}>{item.name}</option>
                     ))}
                 </select>
+                <select
+                    value={admissionYearFilter}
+                    onChange={(e) => setAdmissionYearFilter(e.target.value)}
+                >
+                    <option value="">全部入学年级</option>
+                    {admissionYearOptions.map((item) => (
+                        <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                </select>
                 <button onClick={handleSearch}>搜索</button>
                 <button onClick={handleResetSearch}>重置</button>
             </div>
@@ -243,6 +331,7 @@ function TeacherUserManagement({ username }) {
                                 <th>学号</th>
                                 <th>单位名称</th>
                                 <th>真实姓名</th>
+                                <th>入学年级</th>
                                 <th>所属班级</th>
                                 <th>用户类型</th>
                                 <th>操作</th>
@@ -255,6 +344,7 @@ function TeacherUserManagement({ username }) {
                                     <td>{item.student_id}</td>
                                     <td>{item.organization}</td>
                                     <td>{item.real_name}</td>
+                                    <td>{item.admission_year_label || (item.admission_year ? `${item.admission_year}级` : '-')}</td>
                                     <td>{item.class_name}</td>
                                     <td>{item.role}</td>
                                     <td>
@@ -275,11 +365,11 @@ function TeacherUserManagement({ username }) {
 
             <div className="user-pagination">
                 <span>共 {total} 条</span>
-                <button disabled={page <= 1} onClick={() => loadStudents(page - 1, keyword, classFilter)}>上一页</button>
+                <button disabled={page <= 1} onClick={() => loadStudents(page - 1, keyword, classFilter, admissionYearFilter)}>上一页</button>
                 <span>{page} / {totalPages}</span>
                 <button
                     disabled={page >= totalPages}
-                    onClick={() => loadStudents(page + 1, keyword, classFilter)}
+                    onClick={() => loadStudents(page + 1, keyword, classFilter, admissionYearFilter)}
                 >
                     下一页
                 </button>
@@ -297,6 +387,46 @@ function TeacherUserManagement({ username }) {
                                 onChange={(e) => setNewClassName(e.target.value)}
                             />
                             <button onClick={handleCreateClass}>新增班级</button>
+                        </div>
+                        <div className="class-import-panel">
+                            <div className="class-import-header">
+                                <span>批量导入格式：入学年级 / 专业 / 班级</span>
+                                <div className="class-import-template-actions">
+                                    <button onClick={() => handleDownloadClassTemplate('xlsx')}>下载班级模板(xlsx)</button>
+                                    <button onClick={() => handleDownloadClassTemplate('csv')}>下载班级模板(csv)</button>
+                                </div>
+                            </div>
+                            <div className="class-import-input-row">
+                                <input
+                                    type="file"
+                                    accept=".xlsx,.csv"
+                                    onChange={(e) => setSelectedClassFile(e.target.files?.[0] || null)}
+                                />
+                                <button onClick={handleImportClasses}>上传并导入班级</button>
+                            </div>
+                            <div className="import-file-name">
+                                {selectedClassFile ? `已选择: ${selectedClassFile.name}` : '未选择班级导入文件'}
+                            </div>
+                            {classImportResult && (
+                                <div className="import-result">
+                                    <p>总行数: {classImportResult.total_rows}</p>
+                                    <p>成功: {classImportResult.success_count}</p>
+                                    <p>跳过: {classImportResult.skipped_count}</p>
+                                    <p>失败: {classImportResult.failed_count}</p>
+                                    {classImportResult.errors?.length > 0 && (
+                                        <div className="import-errors">
+                                            <h4>错误明细</h4>
+                                            <ul>
+                                                {classImportResult.errors.map((item, index) => (
+                                                    <li key={`${item.row || 'na'}-class-${index}`}>
+                                                        行{item.row || '-'}: {item.reason}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                         <div className="class-list">
                             {classes.length === 0 ? (

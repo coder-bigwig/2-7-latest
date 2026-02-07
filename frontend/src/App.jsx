@@ -38,7 +38,28 @@ function App() {
             localStorage.setItem('username', loginRes.data.username);
             localStorage.setItem('userRole', loginRes.data.role);
             localStorage.setItem('isLoggedIn', 'true');
+            if (loginRes.data.real_name) {
+                localStorage.setItem('real_name', loginRes.data.real_name);
+            } else {
+                localStorage.removeItem('real_name');
+            }
+            if (loginRes.data.class_name) {
+                localStorage.setItem('class_name', loginRes.data.class_name);
+            } else {
+                localStorage.removeItem('class_name');
+            }
+            if (loginRes.data.student_id) {
+                localStorage.setItem('student_id', loginRes.data.student_id);
+            } else {
+                localStorage.removeItem('student_id');
+            }
+            if (loginRes.data.organization) {
+                localStorage.setItem('organization', loginRes.data.organization);
+            } else {
+                localStorage.removeItem('organization');
+            }
 
+            setUsername(loginRes.data.username);
             setUserRole(loginRes.data.role);
             setIsLoggedIn(true);
         } catch (error) {

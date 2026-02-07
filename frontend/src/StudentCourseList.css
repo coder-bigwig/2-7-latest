@@ -1,203 +1,511 @@
-/* StudentCourseList.css */
+.lab-page-shell {
+    --brand-blue: #1d7fc3;
+    --brand-blue-deep: #186da8;
+    --surface-bg: #edf3f8;
+    --panel-bg: #ffffff;
+    --line-soft: #d9e4ef;
+    --text-main: #2b4056;
+    --text-light: #7d8ea1;
+    --menu-active-bg: #e9f4ff;
+    --menu-active-text: #1d7fc3;
+    --accent: #56a8e1;
 
-.student-course-list {
     min-height: 100vh;
-    background: linear-gradient(135deg, #f5f7fa 0%, #e8ecf1 100%);
+    background: var(--surface-bg);
+    color: var(--text-main);
+    font-family: 'Source Han Sans SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
-.student-header {
-    background: white;
-    padding: 20px 40px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+.lab-topbar {
+    min-height: 76px;
+    padding: 10px 22px;
+    background: linear-gradient(90deg, var(--brand-blue) 0%, var(--brand-blue-deep) 100%);
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: center;
+    color: #f1f8ff;
+    box-shadow: 0 4px 12px rgba(17, 86, 133, 0.18);
 }
 
-.student-header h1 {
-    font-size: 24px;
-    color: #303133;
-    margin: 0;
-}
-
-.student-info {
+.lab-brand-block {
     display: flex;
-    gap: 16px;
     align-items: center;
 }
 
-.student-info button {
-    padding: 8px 16px;
-    background: #f5f7fa;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 14px;
+.lab-brand-text h1 {
+    margin: 0;
+    color: #f6fbff;
+    font-size: 22px;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: 0.6px;
 }
 
-.student-main {
-    padding: 40px;
-    max-width: 1200px;
-    margin: 0 auto;
-}
-
-.student-loading,
-.empty-state {
-    text-align: center;
-    padding: 100px 20px;
-    color: #909399;
-    font-size: 16px;
-}
-
-.course-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 24px;
-}
-
-.course-card {
-    background: white;
-    border-radius: 8px;
-    padding: 24px;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-    transition: transform 0.2s, box-shadow 0.2s;
-    position: relative;
-}
-
-.course-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
-}
-
-.course-card.incomplete {
-    border: 2px solid #faad14;
-}
-
-.course-difficulty {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    padding: 4px 12px;
-    border-radius: 12px;
-    color: white;
+.lab-brand-text p {
+    margin: 7px 0 0;
+    color: rgba(241, 248, 255, 0.88);
     font-size: 12px;
-    font-weight: 500;
+    letter-spacing: 0.7px;
+    font-weight: 600;
 }
 
-.reminder-badge {
-    position: absolute;
-    top: 16px;
-    left: 16px;
-    font-size: 24px;
-    animation: pulse 2s ease-in-out infinite;
+.lab-user-block {
+    display: flex;
+    align-items: center;
+    gap: 12px;
 }
 
-@keyframes pulse {
-
-    0%,
-    100% {
-        opacity: 1;
-        transform: scale(1);
-    }
-
-    50% {
-        opacity: 0.7;
-        transform: scale(1.1);
-    }
+.lab-user-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    font-weight: 700;
 }
 
-.course-card h3 {
-    margin: 0 0 12px 0;
+.lab-user-name {
+    font-weight: 600;
+    color: #f1f8ff;
+    font-size: 15px;
+    line-height: 1.2;
+}
+
+.lab-user-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.lab-user-meta {
+    font-size: 12px;
+    color: rgba(241, 248, 255, 0.88);
+    line-height: 1.2;
+}
+
+.lab-user-name,
+.lab-user-meta {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 340px;
+}
+
+.lab-logout-btn {
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    background: transparent;
+    color: #eff8ff;
+    border-radius: 999px;
+    padding: 6px 14px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.lab-logout-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.lab-main-layout {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr);
+    min-height: calc(100vh - 76px);
+}
+
+.lab-sidebar {
+    border-right: 1px solid var(--line-soft);
+    background: #f7fbff;
+    padding: 14px 0;
+}
+
+.lab-sidebar-title {
+    font-size: 12px;
+    color: #7f91a5;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    padding: 0 18px;
+    margin-bottom: 12px;
+}
+
+.lab-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 50px;
+    padding: 0 16px;
+    border: none;
+    background: transparent;
+    color: #4f6175;
+    text-align: left;
     font-size: 18px;
-    color: #303133;
+    cursor: default;
 }
 
-.course-card p {
-    margin: 0 0 16px 0;
-    font-size: 14px;
-    color: #606266;
-    line-height: 1.6;
+.lab-menu-item.active {
+    background: var(--menu-active-bg);
+    color: var(--menu-active-text);
+    font-weight: 700;
+    border-right: 3px solid var(--accent);
 }
 
-.course-meta {
-    margin-bottom: 16px;
+.lab-menu-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: #dff0fd;
+    display: grid;
+    place-items: center;
+    color: #2a8bca;
+    flex-shrink: 0;
 }
 
-.course-tags {
+.lab-menu-icon svg {
+    width: 18px;
+    height: 18px;
+}
+
+.lab-content-panel {
+    padding: 14px 18px 22px;
+}
+
+.lab-breadcrumb {
+    background: #f8fbff;
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    color: #6f859d;
+    padding: 11px 14px;
+    font-size: 15px;
+}
+
+.lab-breadcrumb strong {
+    color: #1f6fba;
+}
+
+.lab-category-row {
+    margin-top: 14px;
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 8px;
 }
 
-.tag {
-    padding: 4px 12px;
-    background: #f5f7fa;
-    border-radius: 12px;
-    font-size: 12px;
-    color: #606266;
-}
-
-.status-badge {
-    display: inline-block;
-    padding: 4px 12px;
-    border-radius: 12px;
-    color: white;
-    font-size: 12px;
-    font-weight: 500;
-}
-
-.score-display {
-    margin-bottom: 12px;
-    padding: 8px;
-    background: #e1f3d8;
-    border-radius: 4px;
-    text-align: center;
-    font-weight: 500;
-    color: #52c41a;
-}
-
-.start-btn {
-    width: 100%;
-    padding: 12px;
-    background: #409eff;
-    color: white;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
+.lab-category-btn {
+    border: 1px solid #c7ddf1;
+    background: #f5fbff;
+    color: #3f739d;
+    border-radius: 999px;
+    padding: 6px 14px;
     font-size: 14px;
-    font-weight: 500;
-    transition: background 0.2s;
+    cursor: pointer;
+    transition: all 0.2s ease;
 }
 
-.start-btn:hover {
-    background: #66b1ff;
+.lab-category-btn:hover {
+    border-color: #9fc5e6;
 }
 
-.pdf-upload-panel {
-    margin-top: 10px;
-    padding: 10px;
-    background: #f7f9fc;
-    border: 1px solid #e7edf5;
+.lab-category-btn.active {
+    background: #dff1ff;
+    border-color: #86b8df;
+    color: #1f6fba;
+    font-weight: 700;
+}
+
+.lab-card-grid {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+
+.lab-course-card {
+    background: var(--panel-bg);
+    border: 1px solid #dce7f2;
+    border-radius: 12px;
+    box-shadow: 0 6px 14px rgba(29, 79, 120, 0.06);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: fit-content;
+    animation: card-enter 0.35s ease both;
+}
+
+@keyframes card-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.lab-python-logo {
+    width: 62px;
+    height: 62px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #3576c8 0%, #2f67b3 48%, #f2c83e 52%, #f0b728 100%);
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    margin: 0 auto 4px;
+}
+
+.lab-course-card h3 {
+    margin: 0;
+    text-align: center;
+    color: #2c3f54;
+    font-size: 21px;
+    line-height: 1.35;
+}
+
+.lab-status-badge {
+    align-self: center;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.status-not-started {
+    color: #66798d;
+    background: #edf2f6;
+}
+
+.status-in-progress {
+    color: #7a5200;
+    background: #ffefc9;
+}
+
+.status-submitted {
+    color: #1e7f4d;
+    background: #ddf7ea;
+}
+
+.status-graded {
+    color: #155ea8;
+    background: #dbeeff;
+}
+
+.lab-course-desc {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #607489;
+    min-height: 66px;
+}
+
+.lab-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.lab-chip {
+    font-size: 12px;
+    color: #2f709e;
+    background: #ecf7ff;
+    border: 1px solid #d2eaf9;
+    border-radius: 999px;
+    padding: 2px 10px;
+}
+
+.lab-attachment-panel {
+    border-top: 1px dashed #dce7f2;
+    padding-top: 8px;
+}
+
+.lab-attachment-toggle {
+    border: none;
+    padding: 0;
+    background: transparent;
+    color: #2f80b8;
+    font-size: 13px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.lab-attachment-list {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 8px;
+    border-radius: 8px;
+    background: #f4f9fd;
+    border: 1px solid #dbeaf4;
+}
+
+.lab-attachment-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: #42566d;
+    padding: 4px 0;
+}
+
+.lab-attachment-list li button {
+    border: 1px solid #bed7ea;
     border-radius: 6px;
+    background: #fff;
+    color: #2f6f99;
+    font-size: 12px;
+    padding: 3px 8px;
+    cursor: pointer;
 }
 
-.pdf-upload-label {
+.lab-attachment-empty {
+    justify-content: center;
+    color: #8fa1b3;
+}
+
+.lab-score-box {
+    align-self: flex-start;
+    border: 1px solid #b8e9ce;
+    background: #e8fff2;
+    color: #21764c;
+    border-radius: 999px;
+    font-size: 12px;
+    padding: 4px 10px;
+}
+
+.lab-open-btn {
+    margin-top: auto;
+    border: 2px solid #7db7e2;
+    background: #f7fcff;
+    color: #2a78ad;
+    border-radius: 999px;
+    padding: 8px 12px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.lab-open-btn:hover {
+    background: #ebf7ff;
+    border-color: #5ea4db;
+}
+
+.lab-submit-panel {
+    margin-top: 10px;
+    background: #f7fafc;
+    border: 1px solid #dce9f3;
+    border-radius: 8px;
+    padding: 10px;
+}
+
+.lab-submit-panel label {
     display: block;
     margin-bottom: 6px;
-    color: #606266;
     font-size: 13px;
-    font-weight: 500;
+    color: #5b6f85;
 }
 
-.pdf-upload-panel input[type="file"] {
+.lab-submit-panel input[type='file'] {
     width: 100%;
-    font-size: 13px;
-    color: #303133;
+    font-size: 12px;
+    color: #56697d;
 }
 
-.pdf-file-name {
-    margin-top: 6px;
-    color: #409eff;
+.lab-pdf-name {
+    margin: 6px 0 0;
     font-size: 12px;
+    color: #1772ac;
+}
+
+.lab-submit-btn {
+    margin-top: 8px;
+    width: 100%;
+    border: none;
+    background: #24a96a;
+    color: #fff;
+    border-radius: 6px;
+    font-weight: 700;
+    height: 34px;
+    cursor: pointer;
+}
+
+.lab-submit-btn:hover {
+    background: #1d995f;
+}
+
+.lab-loading,
+.lab-empty {
+    margin-top: 14px;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    background: #fff;
+    min-height: 220px;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    color: var(--text-light);
+    padding: 20px;
+    font-size: 15px;
+}
+
+@media (max-width: 1200px) {
+    .lab-topbar {
+        min-height: 72px;
+    }
+
+    .lab-brand-text h1 {
+        font-size: 20px;
+    }
+
+    .lab-brand-text p {
+        font-size: 10px;
+    }
+
+    .lab-main-layout {
+        grid-template-columns: 170px minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 840px) {
+    .lab-main-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .lab-sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--line-soft);
+        padding: 10px 12px;
+    }
+
+    .lab-sidebar-title {
+        display: none;
+    }
+
+    .lab-menu-item {
+        max-width: 180px;
+        border-radius: 10px;
+        border-right: none;
+    }
+
+    .lab-content-panel {
+        padding: 12px;
+    }
+
+    .lab-user-meta {
+        display: none;
+    }
+
+    .lab-brand-text p {
+        display: none;
+    }
+
+    .lab-brand-text h1 {
+        font-size: 16px;
+    }
 }

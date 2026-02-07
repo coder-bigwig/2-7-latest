@@ -36,7 +36,10 @@ def is_teacher(username: str) -> bool:
 DEFAULT_PASSWORD = "123456"
 UPLOAD_DIR = "/app/uploads"
 USER_REGISTRY_FILE = os.path.join(UPLOAD_DIR, "user_registry.json")
-TEMPLATE_HEADERS = ["学号", "姓名", "班级", "单位名称", "手机号"]
+TEMPLATE_HEADERS = ["学号", "姓名", "班级", "单位名称", "手机号", "入学年级"]
+LEGACY_TEMPLATE_HEADERS = TEMPLATE_HEADERS[:5]
+DEFAULT_ADMISSION_YEAR_OPTIONS = ["2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027", "2028"]
+CLASS_TEMPLATE_HEADERS = ["入学年级", "专业", "班级"]
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
@@ -118,6 +121,7 @@ class StudentRecord(BaseModel):
     username: str
     real_name: str
     class_name: str
+    admission_year: str = ""
     organization: str
     phone: str
     role: str = "student"
@@ -176,6 +180,39 @@ def _normalize_text(value) -> str:
     return str(value).strip()
 
 
+def _normalize_admission_year(value) -> str:
+    raw = _normalize_text(value)
+    if not raw:
+        return ""
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if len(digits) == 4 and digits.startswith("20"):
+        return digits
+    if len(digits) == 2:
+        return f"20{digits}"
+    return ""
+
+
+def _infer_admission_year(student_id: str) -> str:
+    normalized_student_id = _normalize_text(student_id)
+    if len(normalized_student_id) >= 2 and normalized_student_id[:2].isdigit():
+        return f"20{normalized_student_id[:2]}"
+    return ""
+
+
+def _format_admission_year_label(admission_year: str) -> str:
+    normalized = _normalize_admission_year(admission_year)
+    return f"{normalized}级" if normalized else ""
+
+
+def _build_class_name(admission_year: str, major_name: str, class_name: str) -> str:
+    normalized_year = _normalize_admission_year(admission_year)
+    normalized_major = _normalize_text(major_name)
+    normalized_class = _normalize_text(class_name)
+    if not (normalized_year and normalized_major and normalized_class):
+        return ""
+    return f"{normalized_year}级{normalized_major}{normalized_class}"
+
+
 def _ensure_teacher(teacher_username: str):
     if not is_teacher(teacher_username):
         raise HTTPException(status_code=403, detail="权限不足")
@@ -229,14 +266,19 @@ def _load_user_registry():
     for item in payload.get("students", []):
         try:
             record = StudentRecord(**item)
+            if not record.admission_year:
+                record.admission_year = _infer_admission_year(record.student_id)
             students_db[record.student_id] = record
         except Exception as exc:
             print(f"Invalid student record skipped: {exc}")
 
 
 def _is_template_header(row_values: List[str]) -> bool:
-    normalized = [_normalize_text(value) for value in row_values[:5]]
-    return normalized == TEMPLATE_HEADERS
+    normalized = [_normalize_text(value) for value in row_values[:len(TEMPLATE_HEADERS)]]
+    return (
+        normalized[:len(TEMPLATE_HEADERS)] == TEMPLATE_HEADERS
+        or normalized[:len(LEGACY_TEMPLATE_HEADERS)] == LEGACY_TEMPLATE_HEADERS
+    )
 
 
 def _read_rows_from_csv(file_content: bytes) -> List[Tuple[int, List[str]]]:
@@ -246,10 +288,11 @@ def _read_rows_from_csv(file_content: bytes) -> List[Tuple[int, List[str]]]:
         content = file_content.decode("gbk")
 
     parsed_rows: List[Tuple[int, List[str]]] = []
+    column_count = len(TEMPLATE_HEADERS)
     reader = csv.reader(io.StringIO(content))
     for row_index, row in enumerate(reader, start=1):
-        values = [_normalize_text(value) for value in row[:5]]
-        while len(values) < 5:
+        values = [_normalize_text(value) for value in row[:column_count]]
+        while len(values) < column_count:
             values.append("")
         if row_index == 1 and _is_template_header(values):
             continue
@@ -266,11 +309,12 @@ def _read_rows_from_xlsx(file_content: bytes) -> List[Tuple[int, List[str]]]:
         raise HTTPException(status_code=500, detail="openpyxl is required for xlsx support") from exc
 
     parsed_rows: List[Tuple[int, List[str]]] = []
+    column_count = len(TEMPLATE_HEADERS)
     workbook = load_workbook(io.BytesIO(file_content), read_only=True, data_only=True)
     sheet = workbook.active
     for row_index, row in enumerate(sheet.iter_rows(values_only=True), start=1):
-        values = [_normalize_text(value) for value in list(row)[:5]]
-        while len(values) < 5:
+        values = [_normalize_text(value) for value in list(row)[:column_count]]
+        while len(values) < column_count:
             values.append("")
         if row_index == 1 and _is_template_header(values):
             continue
@@ -307,6 +351,87 @@ def _build_xlsx_template() -> bytes:
     sheet = workbook.active
     sheet.title = "students"
     sheet.append(TEMPLATE_HEADERS)
+    output = io.BytesIO()
+    workbook.save(output)
+    workbook.close()
+    return output.getvalue()
+
+
+def _is_class_template_header(row_values: List[str]) -> bool:
+    normalized = [_normalize_text(value) for value in row_values[:len(CLASS_TEMPLATE_HEADERS)]]
+    return normalized == CLASS_TEMPLATE_HEADERS
+
+
+def _read_class_rows_from_csv(file_content: bytes) -> List[Tuple[int, List[str]]]:
+    try:
+        content = file_content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        content = file_content.decode("gbk")
+
+    parsed_rows: List[Tuple[int, List[str]]] = []
+    column_count = len(CLASS_TEMPLATE_HEADERS)
+    reader = csv.reader(io.StringIO(content))
+    for row_index, row in enumerate(reader, start=1):
+        values = [_normalize_text(value) for value in row[:column_count]]
+        while len(values) < column_count:
+            values.append("")
+        if row_index == 1 and _is_class_template_header(values):
+            continue
+        if not any(values):
+            continue
+        parsed_rows.append((row_index, values))
+    return parsed_rows
+
+
+def _read_class_rows_from_xlsx(file_content: bytes) -> List[Tuple[int, List[str]]]:
+    try:
+        from openpyxl import load_workbook
+    except ImportError as exc:
+        raise HTTPException(status_code=500, detail="openpyxl is required for xlsx support") from exc
+
+    parsed_rows: List[Tuple[int, List[str]]] = []
+    column_count = len(CLASS_TEMPLATE_HEADERS)
+    workbook = load_workbook(io.BytesIO(file_content), read_only=True, data_only=True)
+    sheet = workbook.active
+    for row_index, row in enumerate(sheet.iter_rows(values_only=True), start=1):
+        values = [_normalize_text(value) for value in list(row)[:column_count]]
+        while len(values) < column_count:
+            values.append("")
+        if row_index == 1 and _is_class_template_header(values):
+            continue
+        if not any(values):
+            continue
+        parsed_rows.append((row_index, values))
+    workbook.close()
+    return parsed_rows
+
+
+def _parse_class_import_rows(filename: str, file_content: bytes) -> List[Tuple[int, List[str]]]:
+    extension = os.path.splitext((filename or "").lower())[1]
+    if extension == ".csv":
+        return _read_class_rows_from_csv(file_content)
+    if extension == ".xlsx":
+        return _read_class_rows_from_xlsx(file_content)
+    raise HTTPException(status_code=400, detail="仅支持 .xlsx 或 .csv 文件")
+
+
+def _build_class_csv_template() -> bytes:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(CLASS_TEMPLATE_HEADERS)
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+def _build_class_xlsx_template() -> bytes:
+    try:
+        from openpyxl import Workbook
+    except ImportError as exc:
+        raise HTTPException(status_code=500, detail="openpyxl is required for xlsx support") from exc
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "classes"
+    sheet.append(CLASS_TEMPLATE_HEADERS)
     output = io.BytesIO()
     workbook.save(output)
     workbook.close()
@@ -454,6 +579,8 @@ async def login(payload: LoginRequest):
         "role": student.role,
         "student_id": student.student_id,
         "real_name": student.real_name,
+        "class_name": student.class_name,
+        "organization": student.organization,
     }
 
 
@@ -463,6 +590,97 @@ async def login(payload: LoginRequest):
 async def list_admin_classes(teacher_username: str):
     _ensure_teacher(teacher_username)
     return sorted(classes_db.values(), key=lambda item: item.name)
+
+
+@app.get("/api/admin/classes/template")
+async def download_class_template(teacher_username: str, format: str = "xlsx"):
+    _ensure_teacher(teacher_username)
+    template_format = format.lower()
+
+    if template_format == "csv":
+        payload = _build_class_csv_template()
+        return StreamingResponse(
+            io.BytesIO(payload),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": "attachment; filename=class_import_template.csv"},
+        )
+
+    if template_format == "xlsx":
+        payload = _build_class_xlsx_template()
+        return StreamingResponse(
+            io.BytesIO(payload),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": "attachment; filename=class_import_template.xlsx"},
+        )
+
+    raise HTTPException(status_code=400, detail="format 必须是 xlsx 或 csv")
+
+
+@app.post("/api/admin/classes/import")
+async def import_admin_classes(teacher_username: str, file: UploadFile = File(...)):
+    _ensure_teacher(teacher_username)
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="文件名不能为空")
+
+    file_content = await file.read()
+    parsed_rows = _parse_class_import_rows(file.filename, file_content)
+    now = datetime.now()
+
+    existing_class_names = {item.name for item in classes_db.values()}
+    file_class_names = set()
+    success_classes: List[ClassRecord] = []
+    errors = []
+    skipped_count = 0
+
+    for row_number, row in parsed_rows:
+        admission_year_raw, major_name, class_name = row
+        normalized_year = _normalize_admission_year(admission_year_raw)
+        normalized_major = _normalize_text(major_name)
+        normalized_class = _normalize_text(class_name)
+
+        if not all([normalized_year, normalized_major, normalized_class]):
+            errors.append({"row": row_number, "reason": "入学年级、专业、班级不能为空"})
+            continue
+
+        merged_class_name = _build_class_name(normalized_year, normalized_major, normalized_class)
+        if not merged_class_name:
+            errors.append({"row": row_number, "reason": "班级名称格式无效"})
+            continue
+
+        if merged_class_name in existing_class_names:
+            skipped_count += 1
+            errors.append({"row": row_number, "reason": f"班级重复（系统中已存在）: {merged_class_name}"})
+            continue
+
+        if merged_class_name in file_class_names:
+            skipped_count += 1
+            errors.append({"row": row_number, "reason": f"班级重复（文件内）: {merged_class_name}"})
+            continue
+
+        file_class_names.add(merged_class_name)
+        success_classes.append(
+            ClassRecord(
+                id=str(uuid.uuid4()),
+                name=merged_class_name,
+                created_by=teacher_username,
+                created_at=now,
+            )
+        )
+
+    for record in success_classes:
+        classes_db[record.id] = record
+
+    if success_classes:
+        _save_user_registry()
+
+    failed_count = len(errors) - skipped_count
+    return {
+        "total_rows": len(parsed_rows),
+        "success_count": len(success_classes),
+        "skipped_count": skipped_count,
+        "failed_count": failed_count,
+        "errors": errors,
+    }
 
 
 @app.post("/api/admin/classes", response_model=ClassRecord)
@@ -543,9 +761,13 @@ async def import_students(teacher_username: str, file: UploadFile = File(...)):
     skipped_count = 0
 
     for row_number, row in parsed_rows:
-        student_id, real_name, class_name, organization, phone = row
+        student_id, real_name, class_name, organization, phone, admission_year_raw = row
+        admission_year = _normalize_admission_year(admission_year_raw) or _infer_admission_year(student_id)
         if not all([student_id, real_name, class_name, organization, phone]):
             errors.append({"row": row_number, "student_id": student_id, "reason": "字段不能为空"})
+            continue
+        if not admission_year:
+            errors.append({"row": row_number, "student_id": student_id, "reason": "入学年级无效"})
             continue
         if student_id in TEACHER_ACCOUNTS:
             errors.append({"row": row_number, "student_id": student_id, "reason": "学号不能与教师账号冲突"})
@@ -569,6 +791,7 @@ async def import_students(teacher_username: str, file: UploadFile = File(...)):
                 username=student_id,
                 real_name=real_name,
                 class_name=class_name,
+                admission_year=admission_year,
                 organization=organization,
                 phone=phone,
                 role="student",
@@ -599,6 +822,7 @@ async def list_admin_students(
     teacher_username: str,
     keyword: str = "",
     class_name: str = "",
+    admission_year: str = "",
     page: int = 1,
     page_size: int = 20,
 ):
@@ -608,6 +832,7 @@ async def list_admin_students(
 
     normalized_keyword = _normalize_text(keyword).lower()
     normalized_class_name = _normalize_text(class_name)
+    normalized_admission_year = _normalize_admission_year(admission_year)
     students = list(students_db.values())
 
     if normalized_keyword:
@@ -618,6 +843,11 @@ async def list_admin_students(
 
     if normalized_class_name:
         students = [item for item in students if item.class_name == normalized_class_name]
+    if normalized_admission_year:
+        students = [
+            item for item in students
+            if _normalize_admission_year(item.admission_year) == normalized_admission_year
+        ]
 
     students.sort(key=lambda item: item.created_at, reverse=True)
     total = len(students)
@@ -635,6 +865,8 @@ async def list_admin_students(
                 "username": item.username,
                 "real_name": item.real_name,
                 "class_name": item.class_name,
+                "admission_year": _normalize_admission_year(item.admission_year),
+                "admission_year_label": _format_admission_year_label(item.admission_year),
                 "organization": item.organization,
                 "phone": item.phone,
                 "role": item.role,
@@ -644,6 +876,19 @@ async def list_admin_students(
             for item in paged_students
         ],
     }
+
+
+@app.get("/api/admin/students/admission-years")
+async def list_admission_year_options(teacher_username: str):
+    _ensure_teacher(teacher_username)
+    year_set = {year for year in DEFAULT_ADMISSION_YEAR_OPTIONS}
+    year_set.update(
+        _normalize_admission_year(item.admission_year)
+        for item in students_db.values()
+        if _normalize_admission_year(item.admission_year)
+    )
+    years = sorted(year_set)
+    return [{"value": year, "label": f"{year}级"} for year in years]
 
 
 @app.post("/api/admin/students/{student_id}/reset-password")
@@ -747,34 +992,44 @@ async def start_experiment(experiment_id: str, student_id: str):
     if experiment.notebook_path:
         template_path = os.path.join("/home/jovyan", experiment.notebook_path)
     
-    if template_path and os.path.exists(template_path):
-        try:
-            with open(template_path, 'r', encoding='utf-8') as src, open(user_notebook_path, 'w', encoding='utf-8') as dst:
-                dst.write(src.read())
-            print(f"Copied template from {template_path} to {user_notebook_path}")
-        except Exception as e:
-            print(f"Error copying template: {e}")
-            # Fallback to creating a new empty notebook
-            _create_empty_notebook(user_notebook_path)
-    else:
-        # 2. If no template, create a new empty notebook
-        print(f"Template not found at {template_path}, creating empty notebook")
-        _create_empty_notebook(user_notebook_path)
+    existing_records = [
+        exp for exp in student_experiments_db.values()
+        if exp.student_id == student_id and exp.experiment_id == experiment_id
+    ]
+    student_exp = max(
+        existing_records,
+        key=lambda item: item.start_time or datetime.min
+    ) if existing_records else None
 
-    student_exp = StudentExperiment(
-        id=str(uuid.uuid4()),
-        experiment_id=experiment_id,
-        student_id=student_id,
-        status=ExperimentStatus.IN_PROGRESS,
-        start_time=datetime.now(),
-        notebook_content=user_notebook_name # Store the filename for later reference
-    )
-    
-    student_experiments_db[student_exp.id] = student_exp
+    if not os.path.exists(user_notebook_path):
+        if template_path and os.path.exists(template_path):
+            try:
+                with open(template_path, 'r', encoding='utf-8') as src, open(user_notebook_path, 'w', encoding='utf-8') as dst:
+                    dst.write(src.read())
+                print(f"Copied template from {template_path} to {user_notebook_path}")
+            except Exception as e:
+                print(f"Error copying template: {e}")
+                # Fallback to creating a new empty notebook
+                _create_empty_notebook(user_notebook_path)
+        else:
+            # 2. If no template, create a new empty notebook
+            print(f"Template not found at {template_path}, creating empty notebook")
+            _create_empty_notebook(user_notebook_path)
+
+    if student_exp is None:
+        student_exp = StudentExperiment(
+            id=str(uuid.uuid4()),
+            experiment_id=experiment_id,
+            student_id=student_id,
+            status=ExperimentStatus.IN_PROGRESS,
+            start_time=datetime.now(),
+            notebook_content=user_notebook_name # Store the filename for later reference
+        )
+        student_experiments_db[student_exp.id] = student_exp
     
     return {
         "student_experiment_id": student_exp.id,
-        "jupyter_url": f"http://localhost:8888/doc/tree/work/{user_notebook_name}?token={JUPYTER_TOKEN}",
+        "jupyter_url": f"http://localhost:8888/lab?token={JUPYTER_TOKEN}",
         "message": "实验环境已启动"
     }
 
@@ -1006,6 +1261,20 @@ async def get_student_courses_with_status(student_id: str):
     
     return courses_with_status
 
+
+@app.get("/api/student/profile")
+async def get_student_profile(student_id: str):
+    """Get student profile for student-side header display."""
+    student = students_db.get(student_id)
+    if not student:
+        raise HTTPException(status_code=404, detail="学生不存在")
+    return {
+        "student_id": student.student_id,
+        "real_name": student.real_name,
+        "class_name": student.class_name,
+        "organization": student.organization,
+    }
+
 # ---------- 教师功能 ----------
 
 @app.get("/api/teacher/experiments/{experiment_id}/submissions")
@@ -1212,11 +1481,27 @@ async def download_attachment(attachment_id: str):
     if not os.path.exists(att.file_path):
         raise HTTPException(status_code=404, detail="文件物理路径不存在")
         
-    is_pdf = att.content_type == "application/pdf" or att.filename.lower().endswith(".pdf")
-    content_disposition = "inline" if is_pdf else "attachment"
+    lower_filename = att.filename.lower()
+    is_pdf = att.content_type == "application/pdf" or lower_filename.endswith(".pdf")
+    is_ppt = (
+        att.content_type in [
+            "application/vnd.ms-powerpoint",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ]
+        or lower_filename.endswith(".ppt")
+        or lower_filename.endswith(".pptx")
+    )
+    content_disposition = "inline" if (is_pdf or is_ppt) else "attachment"
     
-    # Ensure Content-Type is correct for PDF if detected by extension
-    media_type = "application/pdf" if is_pdf else att.content_type
+    # Ensure Content-Type is correct for common preview file types
+    if is_pdf:
+        media_type = "application/pdf"
+    elif lower_filename.endswith(".pptx"):
+        media_type = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    elif lower_filename.endswith(".ppt"):
+        media_type = "application/vnd.ms-powerpoint"
+    else:
+        media_type = att.content_type
     
     # Use ASCII filename for inline display to prevent header encoding issues in some browsers
     response_filename = "document.pdf" if is_pdf else att.filename
